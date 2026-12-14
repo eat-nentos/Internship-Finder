@@ -16,7 +16,7 @@ st.caption("Live-web internship discovery powered by TinyFish. Scores are heuris
 # --- Sidebar: profile -------------------------------------------------------
 with st.sidebar:
     st.header("Your profile")
-    mode = st.selectbox("Mode", ["discover", "target_companies", "hybrid", "paste_mode"])
+    mode = st.selectbox("Mode", ["discover", "target_companies", "hybrid"])
     roles = st.text_input("Target roles (comma-separated)", "Backend Engineer, Data Science Intern")
     skills = st.text_input("Skills (comma-separated)", "Python, SQL, Docker")
     degree = st.text_input("Degree", "B.Tech")
@@ -25,7 +25,7 @@ with st.sidebar:
     locations = st.text_input("Locations (comma-separated)", "Bengaluru, Hyderabad, Remote")
     remote = st.checkbox("Remote OK", value=True)
     min_stipend = st.number_input("Minimum stipend (₹/month, 0 = any)", min_value=0, value=0)
-    run_btn = st.button("🔍 Find internships", type="primary", use_container_width=True)
+    run_btn = st.button("🔍 Find internships", type="primary", width="stretch")
     st.divider()
     mock = st.toggle("Mock mode (no API key)", value=os.environ.get("TINYFISH_MOCK") == "1")
     if mock:
@@ -51,40 +51,13 @@ if run_btn:
         for e in errs:
             st.error(e)
     else:
-        if mode == "paste_mode":
-            # NEW: Paste Mode Logic
-            pasted_html = st.session_state.get("pasted_html", "")
-            if not pasted_html:
-                st.error("Please paste the job description HTML/Text in the main window first.")
-            else:
-                with st.spinner("Parsing pasted text..."):
-                    from internfinder.extraction import extract
-                    from internfinder.normalise import normalise
-                    from internfinder.matching import rank
-                    from internfinder.pipeline import RunResult
-                    from internfinder.budget import CreditGuard
-                    
-                    page = {"url": "pasted_text", "html": pasted_html, "ok": True, "blocked": False, "source_type": "official"}
-                    p = extract(page)
-                    
-                    if p:
-                        postings = rank(normalise([p]), profile)
-                        res = RunResult(postings=postings)
-                        res.guard = CreditGuard().snapshot()
-                        res.usage = {"searches": 0, "fetches": 1, "agent_runs": 0}
-                        res.coverage = {"official": 1}
-                        st.session_state["result"] = res
-                        st.success("Successfully extracted and scored pasted job!")
-                    else:
-                        st.error("Could not extract an internship from the pasted text. Make sure the title contains 'Intern'.")
-        else:
-            # NORMAL LIVE SEARCH
-            with st.spinner("Searching, fetching, extracting, ranking…"):
-                try:
-                    result = run(profile, Config.from_env().validate())
-                    st.session_state["result"] = result
-                except Exception as e:
-                    st.exception(e)
+        with st.spinner("Searching, fetching, extracting, ranking…"):
+            try:
+                result = run(profile, Config.from_env().validate())
+                st.session_state["result"] = result
+            except Exception as e:
+                st.exception(e)
+
 # --- Render -----------------------------------------------------------------
 result = st.session_state.get("result")
 if result:
@@ -120,11 +93,9 @@ if result:
         header = f"{p.score}/100 — {p.title} · {p.company} · {p.location}"
         with st.expander(header):
             a, b, c = st.columns(3)
-            a.write(f"**Status:** {p.status}")
+            a.write(f"**Status:** {p.status} (conf {p.status_confidence:.1f})")
             b.write(f"**Source:** {p.source_type}")
             c.write(f"**Deadline:** {p.deadline}")
-            if "snippet" in p.evidence:
-                st.warning("⚠️ **Low confidence:** This site blocked automated fetching. The details below are from the search snippet. Click the link to view the live role.")
 
             st.markdown(f"**Score breakdown:** " +
                         " · ".join(f"{k}={v}" for k, v in p.score_breakdown.items()))
@@ -147,17 +118,9 @@ if result:
     st.divider()
     st.subheader("Export")
     d1, d2, d3 = st.columns(3)
-    d1.download_button("⬇️ CSV", to_csv(shown), "internships.csv", "text/csv")
-    d2.download_button("⬇️ JSON", to_json(shown), "internships.json", "application/json")
-    d3.download_button("📅 Deadlines (.ics)", to_ics(shown), "deadlines.ics", "text/calendar")
+    d1.download_button("⬇️ CSV", to_csv(shown), "internships.csv", "text/csv", width="stretch")
+    d2.download_button("⬇️ JSON", to_json(shown), "internships.json", "application/json", width="stretch")
+    d3.download_button("📅 Deadlines (.ics)", to_ics(shown), "deadlines.ics", "text/calendar", width="stretch")
 else:
     st.info("Set your profile in the sidebar and click **Find internships**. "
             "No API key? Toggle **Mock mode** to run the full pipeline offline.")
-
-st.divider()
-if mode == "paste_mode":
-    st.subheader("📋 Paste Job Description")
-    st.write("Copy the full text of a job posting (or its HTML source) and paste it below to test the extraction engine.")
-    pasted = st.text_area("Paste here:", height=300)
-    if pasted:
-        st.session_state["pasted_html"] = pasted
